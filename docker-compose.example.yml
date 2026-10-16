@@ -1,0 +1,21 @@
+# One codeshell per integration. Copy, rename the service/volumes, and set a password.
+services:
+  myapp-integration:
+    image: ghcr.io/panth977/code-shell:latest
+    restart: unless-stopped
+    environment:
+      CODESHELL_PASSWORD: change-me          # required in practice; a random one is logged if unset
+      # CODESHELL_USER: admin
+      # CODESHELL_START_RESTART: on-failure  # no | on-failure | always
+    ports:
+      - "8080:8080"   # codeshell UI
+      - "3000:3000"   # optional: whatever your start.sh listens on
+    volumes:
+      - myapp-code:/code                      # required: your code + start.sh
+      - myapp-state:/var/lib/codeshell        # optional: keeps logins across recreate
+      # - myapp-data:/data                    # optional: app data
+      # - myapp-home:/root                    # optional: npm/pip/go caches, dotfiles
+      # - myapp-opt:/opt                      # optional: runtimes installed by start.sh (e.g. /opt/node)
+volumes:
+  myapp-code:
+  myapp-state:
