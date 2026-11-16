@@ -103,6 +103,16 @@ export const api = {
   killTerm: (id: string) => req<void>('DELETE', `api/term/${id}`),
   renameTerm: (id: string, title: string) => req<void>('PATCH', `api/term/${id}`, { title }),
   termSocketUrl: (id: string) => wsUrl(`api/term/${id}/ws`),
+  termInfo: () => req<{ codeDir: string; dropDir: string }>('GET', 'api/term/info'),
+  /** Store files dropped/pasted into a terminal outside the code dir; returns their absolute paths. */
+  async termDrop(files: File[]) {
+    const fd = new FormData();
+    for (const f of files) fd.append('file', f, f.name);
+    const res = await fetch('api/term/drop', { method: 'POST', body: fd, headers: { 'X-Codeshell': '1' } });
+    if (res.status === 401) onUnauthorized();
+    if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? res.statusText);
+    return (await res.json()) as string[];
+  },
 
   startState: () => req<StartState>('GET', 'api/start'),
   startRestart: () => req<void>('POST', 'api/start/restart'),

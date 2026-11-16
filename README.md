@@ -75,6 +75,13 @@ exec node index.js
 
 On Linux and Windows, Ctrl+letter keys typed inside a terminal go to the shell (Ctrl+P, Ctrl+B and so on). Use Ctrl+Shift+C to copy there.
 
+### Terminals and TUIs (Claude Code and friends)
+
+- **Full-size terminal:** drag a terminal from the panel's list into the editor area (or use the *Move Terminal into Editor Area* button). It becomes an editor tab that can be split and moved like a file; close the tab or drag it back onto the panel to return it there.
+- **Copy:** apps that copy with OSC 52 (Claude Code, tmux, neovim) put the text on your browser's clipboard. If the browser blocks it (plain-HTTP origin, page not focused), the next click or key press finishes the copy.
+- **Shift+Enter** sends `ESC CR` (the same as Option+Enter), which TUIs read as "new line" rather than "submit".
+- **Paths and files:** drop a file from the explorer onto a terminal to type its absolute path. Drop files from your computer, or paste a screenshot/image/copied file with ⌘V (Ctrl+Shift+V), and they are uploaded to `$TMPDIR/codeshell-drops/` (removed after a day, never in `/code`) and their paths are typed in. Ctrl+V with an image on the clipboard does the same (Claude Code's image-paste key); otherwise it is sent to the terminal as usual.
+
 Editor tabs can be dragged between groups, or dropped on the right side of a group to open a new split. Files can be dragged in the explorer to move them, or dropped from your desktop to upload them.
 
 ## Develop

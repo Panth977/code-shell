@@ -74,6 +74,12 @@ func (m *Manager) Register(mux *http.ServeMux, wrap func(http.Handler) http.Hand
 		serveWS(r.Context(), c, s)
 	})
 
+	// where terminals start (absolute), so the UI can type absolute paths
+	h("GET /api/term/info", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"codeDir": m.cwd, "dropDir": DropDir()})
+	})
+	h("POST /api/term/drop", m.handleDrop)
+
 	h("GET /api/start", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, m.Start.State())
 	})

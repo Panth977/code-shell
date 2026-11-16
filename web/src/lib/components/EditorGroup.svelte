@@ -1,11 +1,15 @@
 <script lang="ts">
+  import { prompt } from '../dialog.svelte';
   import { openMenu } from '../menu.svelte';
+  import { terms } from '../terminals.svelte';
+  import type { Theme } from '../themes';
   import { expandTo, tree } from '../tree.svelte';
-  import { modKey, ws, type Group } from '../workspace.svelte';
+  import { isTermTab, modKey, termOfTab, ws, type Group } from '../workspace.svelte';
   import CodeEditor from './CodeEditor.svelte';
   import Icon from './Icon.svelte';
+  import TerminalView from './TerminalView.svelte';
 
-  let { group }: { group: Group } = $props();
+  let { group, theme, isAppShortcut }: { group: Group; theme: Theme; isAppShortcut: (e: KeyboardEvent) => boolean } = $props();
 
   const isActive = $derived(ws.activeGroupId === group.id);
   let dropZone = $state<'center' | 'right' | null>(null);
@@ -15,18 +19,39 @@
   const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 
   function label(p: string) {
+    if (isTermTab(p)) return { name: terms.title(termOfTab(p)), hint: '' };
     const b = base(p);
     const clash = group.tabs.some((o) => o !== p && base(o) === b);
     return { name: b, hint: clash ? dirOf(p) || './' : '' };
   }
 
   function select(p: string) {
+    if (isTermTab(p)) terms.active = termOfTab(p);
     group.active = p;
     ws.activeGroupId = group.id;
     ws.persist();
   }
 
+  function termMenu(p: string, e: MouseEvent) {
+    const id = termOfTab(p);
+    openMenu(e, [
+      { label: 'Move to Panel', hint: 'Alt+W', action: () => ws.close(p, group.id) },
+      { label: 'Move to New Group', disabled: ws.groups.length >= 4 || group.tabs.length < 2, action: () => ws.moveTabToNewGroup(p, group.id, group.id) },
+      { separator: true },
+      {
+        label: 'Rename…',
+        disabled: id === 'start',
+        action: async () => {
+          const t = await prompt('Rename terminal', terms.title(id), { ok: 'Rename' });
+          if (t) void terms.rename(id, t);
+        },
+      },
+      { label: 'Kill Terminal', danger: true, disabled: id === 'start', action: () => terms.kill(id) },
+    ]);
+  }
+
   function tabMenu(p: string, e: MouseEvent) {
+    if (isTermTab(p)) return termMenu(p, e);
     openMenu(e, [
       { label: 'Close', hint: 'Alt+W', action: () => ws.close(p, group.id) },
       { label: 'Close Others', action: () => ws.closeOthers(p, group.id) },
@@ -87,6 +112,11 @@
     const filePath = e.dataTransfer?.getData('application/x-codeshell-path');
     if (raw) {
       const { path, from } = JSON.parse(raw) as { path: string; from: number };
+      if (from < 0 && isTermTab(path)) {
+        // a terminal dragged from the panel
+        terms.toEditor(termOfTab(path), group.id, { newGroup: zone === 'right' && index === undefined && group.tabs.length > 0, index });
+        return;
+      }
       const copy = e.altKey || e.ctrlKey;
       if (zone === 'right' && index === undefined) {
         if (group.tabs.length === 1 && from === group.id && !copy) return;
@@ -130,13 +160,14 @@
         ondragover={(e) => tabDragover(i, e)}
         ondrop={(e) => dropped(e, dropIndex ?? i)}
       >
+        {#if isTermTab(p)}<Icon name={termOfTab(p) === 'start' ? 'play' : 'terminal'} size={14} />{/if}
         <span class="name">{l.name}</span>
         {#if l.hint}<span class="hint">{l.hint}</span>{/if}
         <button
           class="close"
           class:dirty={d?.dirty}
           aria-label="Close {l.name}"
-          title="Close (Alt+W)"
+          title={isTermTab(p) ? 'Move to Panel (Alt+W)' : 'Close (Alt+W)'}
           onclick={(e) => {
             e.stopPropagation();
             ws.close(p, group.id);
@@ -158,8 +189,14 @@
 
   <div class="body" ondragover={bodyDragover} ondragleave={() => (dropZone = null)} ondrop={(e) => dropped(e)}>
     {#each group.tabs as p (p)}
-      {@const d = ws.docs.get(p)}
-      {#if d}<CodeEditor doc={d} groupId={group.id} visible={group.active === p} />{/if}
+      {#if isTermTab(p)}
+        <div class="term-tab" class:shown={group.active === p}>
+          <TerminalView id={termOfTab(p)} visible={group.active === p} {theme} {isAppShortcut} />
+        </div>
+      {:else}
+        {@const d = ws.docs.get(p)}
+        {#if d}<CodeEditor doc={d} groupId={group.id} visible={group.active === p} />{/if}
+      {/if}
     {/each}
     {#if group.tabs.length === 0}
       <div class="empty">
@@ -300,6 +337,18 @@
     position: relative;
     flex: 1;
     min-height: 0;
+  }
+  .term-tab {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    visibility: hidden;
+  }
+  .term-tab.shown {
+    visibility: visible;
+  }
+  .term-tab :global(.term) {
+    background: var(--bg);
   }
   .empty {
     position: absolute;

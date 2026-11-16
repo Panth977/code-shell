@@ -3,14 +3,46 @@
   import { openMenu } from '../menu.svelte';
   import { terms } from '../terminals.svelte';
   import type { Theme } from '../themes';
-  import { ws } from '../workspace.svelte';
+  import { isTermTab, termTab, ws } from '../workspace.svelte';
   import Icon from './Icon.svelte';
   import StartBadge from './StartBadge.svelte';
   import TerminalView from './TerminalView.svelte';
 
   let { theme, maximized = $bindable(false), isAppShortcut }: { theme: Theme; maximized: boolean; isAppShortcut: (e: KeyboardEvent) => boolean } = $props();
 
-  const activeIsStart = $derived(terms.active === 'start');
+  const inEditor = $derived(terms.inEditor);
+  const panelActive = $derived(terms.active && !inEditor.has(terms.active) ? terms.active : (terms.activeGroup.at(-1) ?? null));
+  const activeIsStart = $derived(panelActive === 'start');
+
+  // --- drag terminals between the panel and the editor area -------------------
+  const TAB = 'application/x-codeshell-tab';
+  let dropOver = $state(false);
+
+  function dragstart(id: string, e: DragEvent) {
+    e.dataTransfer!.setData(TAB, JSON.stringify({ path: termTab(id), from: -1 }));
+    e.dataTransfer!.effectAllowed = 'move';
+  }
+
+  function dragover(e: DragEvent) {
+    if (!e.dataTransfer?.types.includes(TAB)) return;
+    e.preventDefault();
+    dropOver = true;
+  }
+
+  function drop(e: DragEvent) {
+    dropOver = false;
+    const raw = e.dataTransfer?.getData(TAB);
+    if (!raw) return;
+    e.preventDefault();
+    const { path, from } = JSON.parse(raw) as { path: string; from: number };
+    if (from >= 0 && isTermTab(path)) void ws.close(path, from); // an editor terminal tab: back to the panel
+  }
+
+  function toEditor(id: string | null) {
+    if (!id) return;
+    terms.toEditor(id);
+    ws.persist();
+  }
 
   async function renameTerm(id: string) {
     if (id === 'start') return;
@@ -26,9 +58,11 @@
             { label: 'Restart start.sh', action: () => terms.restartStart() },
             { label: 'Stop start.sh', disabled: terms.start?.state !== 'running' && terms.start?.state !== 'waiting', action: () => terms.stopStart() },
             { separator: true },
+            { label: 'Move into Editor Area', action: () => toEditor(id) },
             { label: 'Open start.sh', action: () => ws.open('start.sh') },
           ]
         : [
+            { label: 'Move into Editor Area', action: () => toEditor(id) },
             { label: 'Split Terminal', action: () => terms.create(id) },
             { label: 'Rename…', action: () => renameTerm(id) },
             { separator: true },
@@ -38,7 +72,8 @@
   }
 </script>
 
-<section class="panel">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<section class="panel" class:drop={dropOver} ondragover={dragover} ondragleave={(e) => !(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node) && (dropOver = false)} ondrop={drop}>
   <header>
     <div class="title">
       <span class="section-title">Terminal</span>
@@ -54,8 +89,9 @@
         <span class="sep"></span>
       {/if}
       <button class="icon-btn" title="New Terminal (Ctrl+Shift+`)" aria-label="New Terminal" onclick={() => terms.create()}><Icon name="plus" /></button>
-      <button class="icon-btn" title="Split Terminal" aria-label="Split Terminal" disabled={activeIsStart || !terms.active} onclick={() => terms.active && terms.create(terms.active)}><Icon name="split" /></button>
-      <button class="icon-btn" title="Kill Terminal" aria-label="Kill Terminal" disabled={activeIsStart || !terms.active} onclick={() => terms.active && terms.kill(terms.active)}><Icon name="trash" /></button>
+      <button class="icon-btn" title="Split Terminal" aria-label="Split Terminal" disabled={activeIsStart || !panelActive} onclick={() => panelActive && terms.create(panelActive)}><Icon name="split" /></button>
+      <button class="icon-btn" title="Kill Terminal" aria-label="Kill Terminal" disabled={activeIsStart || !panelActive} onclick={() => panelActive && terms.kill(panelActive)}><Icon name="trash" /></button>
+      <button class="icon-btn" title="Move Terminal into Editor Area (or drag it there)" aria-label="Move Terminal into Editor Area" disabled={!panelActive} onclick={() => toEditor(panelActive)}><Icon name="toEditor" /></button>
       <span class="sep"></span>
       <button class="icon-btn" title={maximized ? 'Restore Panel Size' : 'Maximize Panel'} aria-label="Maximize Panel" onclick={() => (maximized = !maximized)}><Icon name={maximized ? 'restore' : 'maximize'} /></button>
       <button
@@ -74,7 +110,7 @@
   <div class="content">
     <div class="views">
       <!-- flat keyed list so splitting/regrouping never remounts a terminal -->
-      {#each terms.list as t (t.id)}
+      {#each terms.list.filter((t) => !inEditor.has(t.id)) as t (t.id)}
         {@const g = terms.groups.find((x) => x.includes(t.id)) ?? []}
         {@const shown = g === terms.activeGroup}
         <div class="tview" class:shown class:joined={shown && g.indexOf(t.id) > 0} style:order={g.indexOf(t.id)}>
@@ -94,7 +130,9 @@
           <li>
             <button
               class="item"
-              class:current={terms.active === id}
+              draggable="true"
+              ondragstart={(e) => dragstart(id, e)}
+              class:current={panelActive === id}
               class:child={i > 0}
               onclick={() => (terms.active = id)}
               ondblclick={() => renameTerm(id)}
@@ -147,6 +185,10 @@
     display: flex;
     align-items: center;
     gap: 2px;
+  }
+  .panel.drop {
+    box-shadow: inset 0 0 0 1px var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--side));
   }
   .icon-btn:disabled {
     opacity: 0.35;

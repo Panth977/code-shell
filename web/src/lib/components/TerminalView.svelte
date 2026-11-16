@@ -5,6 +5,8 @@
   import '@xterm/xterm/css/xterm.css';
   import { onDestroy, onMount } from 'svelte';
   import { api } from '../api';
+  import { attachClipboard, dropPaths, pastedFiles, shellQuote, writeClipboard } from '../termio';
+  import { errorText, toast } from '../dialog.svelte';
   import { terms } from '../terminals.svelte';
   import { xtermTheme, type Theme } from '../themes';
   import { isMac } from '../workspace.svelte';
@@ -93,13 +95,29 @@
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== 'keydown') return true;
       if (isAppShortcut(e)) return false; // let the app handle it
+      // Shift+Enter: newline in TUIs (Claude Code, etc.) instead of submit. ESC CR is
+      // what Option+Enter sends, which those apps read as "insert newline".
+      if (e.key === 'Enter' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        send('\x1b\r');
+        return false;
+      }
+      // Ctrl+V: TUIs read images from the system clipboard there, which a container
+      // does not have. Upload a clipboard image instead and type its path.
+      if (e.ctrlKey && !e.shiftKey && !e.metaKey && !e.altKey && e.code === 'KeyV' && typeof navigator.clipboard?.read === 'function') {
+        e.preventDefault();
+        void ctrlV();
+        return false;
+      }
       // copy with Ctrl+Shift+C off macOS (Ctrl+C stays SIGINT)
       if (!isMac && e.ctrlKey && e.shiftKey && e.code === 'KeyC' && term.hasSelection()) {
-        void navigator.clipboard?.writeText(term.getSelection());
+        void writeClipboard(term.getSelection());
         return false;
       }
       return true;
     });
+    attachClipboard(term);
+    host!.addEventListener('paste', onpaste, true);
     term.onData((d) => send(d));
     term.onBinary((d) => send(Uint8Array.from(d, (c) => c.charCodeAt(0))));
     term.onResize(() => sendSize());
@@ -124,6 +142,72 @@
     });
   });
 
+  /** Type text as a paste, so bracketed-paste apps see it as one paste. */
+  function typePaths(paths: string[]) {
+    if (!paths.length) return;
+    term.paste(paths.map(shellQuote).join(' ') + ' ');
+    term.focus();
+  }
+
+  async function upload(files: File[]) {
+    if (!files.length) return;
+    if (files.reduce((n, f) => n + f.size, 0) > 2 << 20) toast(files.length === 1 ? `Uploading ${files[0].name}…` : `Uploading ${files.length} files…`);
+    try {
+      typePaths(await api.termDrop(files));
+    } catch (e) {
+      toast(`Upload failed: ${errorText(e)}`, 'error');
+    }
+  }
+
+  // Cmd+V / Ctrl+Shift+V with files or an image (screenshot) on the clipboard
+  function onpaste(e: ClipboardEvent) {
+    const files = pastedFiles(e.clipboardData);
+    if (!files.length) return; // plain text: xterm pastes it
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    void upload(files);
+  }
+
+  async function ctrlV() {
+    try {
+      const items = await navigator.clipboard.read();
+      const files: File[] = [];
+      for (const it of items) {
+        const type = it.types.find((t) => t.startsWith('image/'));
+        if (type) files.push(new File([await it.getType(type)], `pasted.${type === 'image/jpeg' ? 'jpg' : type.slice(6).replace(/\+.*/, '')}`, { type }));
+      }
+      if (files.length) return void (await upload(files));
+    } catch {
+      /* no permission or nothing readable: fall through to a plain Ctrl+V */
+    }
+    send('\x16');
+  }
+
+  // --- drag & drop onto the terminal ------------------------------------------
+  let dropOver = $state(false);
+  const PATH = 'application/x-codeshell-path';
+
+  function dragover(e: DragEvent) {
+    const types = e.dataTransfer?.types ?? [];
+    if (!types.includes(PATH) && !types.includes('Files')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer!.dropEffect = types.includes(PATH) ? 'move' : 'copy';
+    dropOver = true;
+  }
+
+  async function drop(e: DragEvent) {
+    const types = e.dataTransfer?.types ?? [];
+    if (!types.includes(PATH) && !types.includes('Files')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dropOver = false;
+    const rel = e.dataTransfer!.getData(PATH);
+    if (rel) return typePaths(await dropPaths([rel]));
+    const files = [...(e.dataTransfer!.files ?? [])];
+    if (files.length) void upload(files);
+  }
+
   export function focus() {
     term?.focus();
   }
@@ -131,12 +215,14 @@
   onDestroy(() => {
     disposed = true;
     ro?.disconnect();
+    host?.removeEventListener('paste', onpaste, true);
     sock?.close();
     term?.dispose();
   });
 </script>
 
-<div class="term" class:focused={terms.active === id}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="term" class:focused={terms.active === id} class:drop={dropOver} ondragover={dragover} ondragleave={() => (dropOver = false)} ondrop={drop}>
   {#if status !== 'open' && !exited}<div class="status">{status === 'connecting' ? 'connecting…' : 'disconnected — retrying'}</div>{/if}
   <div class="host" bind:this={host}></div>
 </div>
@@ -152,6 +238,16 @@
   }
   .host {
     height: 100%;
+  }
+  .term.drop::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    outline: 1px dashed var(--accent);
+    outline-offset: -2px;
   }
   .host :global(.xterm) {
     height: 100%;

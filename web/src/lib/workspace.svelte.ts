@@ -9,6 +9,12 @@ import { choose, errorText, toast } from './dialog.svelte';
 
 const remote = Annotation.define<boolean>();
 
+/** Editor tabs are file paths, or `term:<id>` for a terminal moved into the editor area. */
+export const TERM_TAB = 'term:';
+export const isTermTab = (p: string) => p.startsWith(TERM_TAB);
+export const termTab = (id: string) => TERM_TAB + id;
+export const termOfTab = (p: string) => p.slice(TERM_TAB.length);
+
 export class Doc {
   path = $state('');
   loading = $state(true);
@@ -92,6 +98,8 @@ class Workspace {
   cursor = $state({ line: 1, col: 1, sel: 0 });
   treeVersion = $state(0); // bump to make the file tree refetch
   private nextGroup = 1;
+  /** Set by the terminals store: a terminal tab left the editor area. */
+  onTermTabClosed: (id: string) => void = () => {};
 
   constructor() {
     this.restore();
@@ -136,7 +144,10 @@ class Workspace {
 
   open(path: string, groupId = this.activeGroupId, focus = true) {
     const g = this.groups.find((x) => x.id === groupId) ?? this.activeGroup;
-    this.doc(path);
+    if (isTermTab(path)) {
+      // a terminal lives in one place only
+      for (const o of this.groups) if (o !== g && o.tabs.includes(path)) this.dropTab(o, path);
+    } else this.doc(path);
     if (!g.tabs.includes(path)) {
       const at = g.active ? g.tabs.indexOf(g.active) + 1 : g.tabs.length;
       g.tabs.splice(at, 0, path);
@@ -153,6 +164,13 @@ class Workspace {
   async close(path: string, groupId: number, force = false): Promise<boolean> {
     const g = this.groups.find((x) => x.id === groupId);
     if (!g) return true;
+    if (isTermTab(path)) {
+      if (!g.tabs.includes(path)) return true;
+      this.dropTab(g, path);
+      this.persist();
+      this.onTermTabClosed(termOfTab(path));
+      return true;
+    }
     const d = this.docs.get(path);
     if (!force && d?.dirty && this.openCount(path) === 1) {
       const name = path.split('/').pop();
@@ -186,6 +204,30 @@ class Workspace {
     for (const p of [...g.tabs]) if (!(await this.close(p, groupId))) return;
   }
 
+  /** Remove a tab from a group (no save prompt, no doc bookkeeping). */
+  private dropTab(g: Group, path: string) {
+    const i = g.tabs.indexOf(path);
+    if (i < 0) return;
+    g.tabs.splice(i, 1);
+    if (g.active === path) g.active = g.tabs[Math.min(i, g.tabs.length - 1)] ?? null;
+    if (g.tabs.length === 0 && this.groups.length > 1) this.removeGroup(g.id);
+  }
+
+  /** A new empty group to the right of the given one (undefined when there are already 4). */
+  newGroupBeside(besideGroup: number): Group | undefined {
+    if (this.groups.length >= 4) {
+      toast('At most 4 editor groups');
+      return undefined;
+    }
+    const i = this.groups.findIndex((g) => g.id === besideGroup);
+    const g = new Group(this.nextGroup++);
+    this.groups.splice(i + 1, 0, g);
+    const half = (this.groupSizes[i] ?? 1) / 2;
+    this.groupSizes[i] = half;
+    this.groupSizes.splice(i + 1, 0, half);
+    return g;
+  }
+
   private removeGroup(id: number) {
     const i = this.groups.findIndex((g) => g.id === id);
     if (i < 0) return;
@@ -202,12 +244,10 @@ class Workspace {
     if (this.groups.length >= 4) return toast('At most 4 editor groups');
     const i = this.groups.findIndex((g) => g.id === groupId);
     const src = this.groups[i];
-    const g = new Group(this.nextGroup++);
-    this.groups.splice(i + 1, 0, g);
-    const half = (this.groupSizes[i] ?? 1) / 2;
-    this.groupSizes[i] = half;
-    this.groupSizes.splice(i + 1, 0, half);
-    if (src?.active) this.open(src.active, g.id);
+    const g = this.newGroupBeside(groupId);
+    if (!g) return;
+    // a terminal is not duplicated: the new group starts empty
+    if (src?.active && !isTermTab(src.active)) this.open(src.active, g.id);
     this.activeGroupId = g.id;
     this.persist();
   }
@@ -217,6 +257,7 @@ class Workspace {
     const src = this.groups.find((g) => g.id === from);
     const dst = this.groups.find((g) => g.id === to);
     if (!src || !dst) return;
+    if (isTermTab(path)) copy = false;
     if (from === to) {
       const i = src.tabs.indexOf(path);
       if (i < 0) return;
@@ -242,14 +283,8 @@ class Workspace {
 
   /** Drop a tab onto the right edge of a group: new group to its right. */
   moveTabToNewGroup(path: string, from: number, besideGroup: number) {
-    if (this.groups.length >= 4) return toast('At most 4 editor groups');
-    const i = this.groups.findIndex((g) => g.id === besideGroup);
-    const g = new Group(this.nextGroup++);
-    this.groups.splice(i + 1, 0, g);
-    const half = (this.groupSizes[i] ?? 1) / 2;
-    this.groupSizes[i] = half;
-    this.groupSizes.splice(i + 1, 0, half);
-    this.moveTab(path, from, g.id);
+    const g = this.newGroupBeside(besideGroup);
+    if (g) this.moveTab(path, from, g.id);
   }
 
   normalizeSizes() {
@@ -389,7 +424,7 @@ class Workspace {
       g.active = pg.active && pg.tabs.includes(pg.active) ? pg.active : pg.tabs[0];
       this.groups.push(g);
     }
-    for (const g of this.groups) for (const p of g.tabs) this.doc(p);
+    for (const g of this.groups) for (const p of g.tabs) if (!isTermTab(p)) this.doc(p);
     if (this.groups[data.activeGroup]) this.activeGroupId = this.groups[data.activeGroup].id;
     if (data.sizes?.length === this.groups.length) this.groupSizes = data.sizes;
     this.expanded = { '': true };

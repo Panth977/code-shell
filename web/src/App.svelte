@@ -156,7 +156,7 @@
         <div class="resizer-x" onpointerdown={resizeSidebar}></div>
       {/if}
       <div class="main" bind:this={mainEl}>
-        <div class="editors" class:hidden={ws.panelOpen && panelMax}><EditorArea /></div>
+        <div class="editors" class:hidden={ws.panelOpen && panelMax}><EditorArea {theme} {isAppShortcut} /></div>
         {#if ws.panelOpen && !panelMax}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div class="resizer-y" onpointerdown={resizePanel}></div>

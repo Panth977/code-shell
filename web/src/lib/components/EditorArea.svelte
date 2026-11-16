@@ -1,7 +1,10 @@
 <script lang="ts">
   import { startDrag } from '../drag';
   import { ws } from '../workspace.svelte';
+  import type { Theme } from '../themes';
   import EditorGroup from './EditorGroup.svelte';
+
+  let { theme, isAppShortcut }: { theme: Theme; isAppShortcut: (e: KeyboardEvent) => boolean } = $props();
 
   let area = $state<HTMLDivElement>();
 
@@ -30,7 +33,7 @@
       <div class="resizer-x" onpointerdown={(e) => resize(i - 1, e)}></div>
     {/if}
     <div class="slot" style:flex-grow={ws.groupSizes[i] ?? 1}>
-      <EditorGroup group={g} />
+      <EditorGroup group={g} {theme} {isAppShortcut} />
     </div>
   {/each}
 </div>
