@@ -79,7 +79,8 @@ class Git {
   files = $state<Map<string, Mark>>(new Map());
   dirs = $state<Map<string, Mark>>(new Map());
   private untrackedDirs: string[] = [];
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private running = false;
   private soon: ReturnType<typeof setTimeout> | null = null;
   private inflight: Promise<void> | null = null;
 
@@ -87,16 +88,27 @@ class Git {
     ws.onDiskChange = () => this.refreshSoon();
   }
 
+  /**
+   * Poll while the page is visible. The pause adapts to how long `git status` takes (at least
+   * 4 s, else 4× the last run), so a big or slow (bind-mounted) workspace is not kept busy.
+   */
   start() {
     this.stop();
-    void this.refresh(true);
-    this.timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void this.refresh();
-    }, 4000);
+    this.running = true;
+    const tick = async () => {
+      if (!this.running) return;
+      const t0 = performance.now();
+      if (document.visibilityState === 'visible') await this.refresh();
+      if (this.running) this.timer = setTimeout(tick, Math.max(4000, 4 * (performance.now() - t0)));
+    };
+    void this.refresh(true).then(() => {
+      if (this.running) this.timer = setTimeout(tick, 4000);
+    });
   }
 
   stop() {
-    if (this.timer) clearInterval(this.timer);
+    this.running = false;
+    if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
 
