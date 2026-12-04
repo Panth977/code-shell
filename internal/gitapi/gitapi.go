@@ -156,7 +156,11 @@ func (a *API) discover(force bool) []*repo {
 	if a.gitFound {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if b, err := git(ctx, a.root, nil, "rev-parse", "--show-toplevel"); err == nil {
-			add(strings.TrimSpace(string(b)))
+			// a repo above the code dir counts only if it does not ignore the code dir
+			// (an orch keeps its workspaces in an ignored folder of its own repo)
+			if _, err := git(ctx, a.root, nil, "check-ignore", "-q", "."); err != nil {
+				add(strings.TrimSpace(string(b)))
+			}
 		}
 		cancel()
 		_ = filepath.WalkDir(a.root, func(p string, d fs.DirEntry, err error) error {

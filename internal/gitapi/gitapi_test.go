@@ -237,3 +237,23 @@ func TestOuterRepo(t *testing.T) {
 		t.Fatalf("log: %+v", log)
 	}
 }
+
+// A repo above the code dir that ignores it (an orch's workspaces folder) is not shown.
+func TestOuterRepoIgnoringCodeDir(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	top := t.TempDir()
+	newRepo(t, top)
+	write(t, filepath.Join(top, ".gitignore"), "workspaces/\n")
+	sh(t, top, "add", "-A")
+	sh(t, top, "commit", "-q", "-m", "init")
+	ws := filepath.Join(top, "workspaces", "T-1")
+	newRepo(t, filepath.Join(ws, "app"))
+	s := serve(t, ws)
+	var st statusRes
+	call(t, s, "GET", "/api/git/status", "", &st)
+	if len(st.Repos) != 1 || st.Repos[0].Root != "app" {
+		t.Fatalf("status: %+v", st)
+	}
+}
