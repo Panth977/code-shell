@@ -123,6 +123,12 @@ export function applyTheme(t: Theme) {
   set('', t.ui);
   set('ed-', t.editor);
   set('syn-', t.syn);
+  // git colours (VS Code's): explorer names and the editor's change gutter
+  const g = t.dark
+    ? { modified: '#e2c08d', added: '#73c991', untracked: '#73c991', deleted: '#e5534b', conflict: '#e4676b', renamed: '#73c991', ignored: '#8c8c8c', gutterModified: '#1b81a8', gutterAdded: '#487e02', gutterDeleted: '#f14c4c', insBg: '#9bb95533', delBg: '#ff000033' }
+    : { modified: '#895503', added: '#587c0c', untracked: '#007100', deleted: '#ad0707', conflict: '#ad0707', renamed: '#007100', ignored: '#8e8e90', gutterModified: '#2090d3', gutterAdded: '#48985d', gutterDeleted: '#e51400', insBg: '#9ccc2c40', delBg: '#ff000033' };
+  set('git-', { ...g, added: g.gutterAdded, modified: g.gutterModified, deleted: g.gutterDeleted });
+  set('git-fg-', { modified: g.modified, added: g.added, untracked: g.untracked, deleted: g.deleted, conflict: g.conflict, renamed: g.renamed, ignored: g.ignored });
   s.colorScheme = t.dark ? 'dark' : 'light';
   try {
     localStorage.setItem(KEY, t.id);

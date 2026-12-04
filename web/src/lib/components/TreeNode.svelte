@@ -3,7 +3,8 @@
   import type { FsEntry } from '../api';
   import { api } from '../api';
   import { toast } from '../dialog.svelte';
-  import { openMenu } from '../menu.svelte';
+  import { git, isUnstaged } from '../git.svelte';
+  import { openMenu, type MenuItem } from '../menu.svelte';
   import { join, loadDir, move, newFile, newFolder, parentOf, pickAndUpload, remove, rename, tree, upload } from '../tree.svelte';
   import { modKey, ws } from '../workspace.svelte';
   import Icon from './Icon.svelte';
@@ -54,9 +55,22 @@
             { label: 'Open', action: () => ws.open(path) },
             { label: 'Open to the Side', hint: `${modKey}\\`, action: () => openSide(path) },
             { label: 'Download', action: () => download(path) },
+            ...gitItems(path),
             ...common,
           ],
     );
+  }
+
+  function gitItems(path: string) {
+    const f = git.entry(path);
+    const m = git.fileMark(path);
+    if (!m) return [];
+    const items: MenuItem[] = [{ separator: true }];
+    if (f && m.kind !== 'untracked') items.push({ label: 'Open Changes', action: () => git.openDiff(f) });
+    if (!f || isUnstaged(f)) items.push({ label: 'Stage Changes', action: () => git.stage([path]) });
+    if (f && f.x !== '.' && f.x !== '?') items.push({ label: 'Unstage Changes', action: () => git.unstage([path]) });
+    if (f && isUnstaged(f)) items.push({ label: 'Discard Changes…', danger: true, action: () => git.discard([f]) });
+    return items;
   }
 
   function openSide(path: string) {
@@ -120,6 +134,7 @@
     {#each entries as e (e.name)}
       {@const path = join(dir, e.name)}
       {@const open = e.dir && !!ws.expanded[path]}
+      {@const m = e.dir ? git.dirMark(path) : git.fileMark(path)}
       <li role="treeitem" aria-expanded={e.dir ? open : undefined} aria-selected={tree.selected === path}>
         <button
           class="row"
@@ -128,7 +143,7 @@
           class:drop={dropTarget === path}
           style:padding-left="{8 + depth * 12}px"
           draggable="true"
-          title={path}
+          title={m ? `${path} · ${m.title}` : path}
           onclick={() => click(e, path)}
           oncontextmenu={(ev) => menuFor(e, path, ev)}
           onkeydown={(ev) => keydown(e, path, ev)}
@@ -142,9 +157,12 @@
           {:else}
             <span class="spacer"></span>
           {/if}
-          <span class="name" class:dir={e.dir}>{e.name}</span>
+          <span class="name" class:dir={e.dir} class:deleted={m?.kind === 'deleted' && !e.dir} style:color={m ? `var(--git-fg-${m.kind})` : undefined}>{e.name}</span>
           {#if e.link}<Icon name="link" size={12} title="symlink" />{/if}
           {#if !e.dir && ws.docs.get(path)?.dirty}<span class="dot" title="unsaved"></span>{/if}
+          {#if m}
+            {#if e.dir}<span class="gdot" style:background="var(--git-fg-{m.kind})" title="Contains changes"></span>{:else}<span class="badge" style:color="var(--git-fg-{m.kind})" title={m.title}>{m.letter}</span>{/if}
+          {/if}
         </button>
         {#if open}
           <Self dir={path} depth={depth + 1} />
@@ -197,6 +215,24 @@
     overflow: hidden;
     text-overflow: ellipsis;
     flex: 1;
+  }
+  .name.deleted {
+    text-decoration: line-through;
+  }
+  .badge {
+    width: 14px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 600;
+    flex: none;
+  }
+  .gdot {
+    width: 6px;
+    height: 6px;
+    margin: 0 4px;
+    border-radius: 50%;
+    opacity: 0.85;
+    flex: none;
   }
   .dot {
     width: 8px;

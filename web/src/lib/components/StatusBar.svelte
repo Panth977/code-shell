@@ -1,12 +1,32 @@
 <script lang="ts">
   import { languageName } from '../cm';
-  import { ws } from '../workspace.svelte';
+  import { git } from '../git.svelte';
+  import { filePathOfTab, ws } from '../workspace.svelte';
+  import Icon from './Icon.svelte';
 
-  const doc = $derived(ws.activePath ? ws.docs.get(ws.activePath) : undefined);
+  const doc = $derived(ws.activeDoc);
+  // branch of the active file's repository, else of the only / top-level one
+  const repo = $derived.by(() => {
+    const p = ws.activePath ? filePathOfTab(ws.activePath) : null;
+    return (p ? git.repoOf(p) : undefined) ?? git.repos.find((r) => r.root === '') ?? (git.repos.length === 1 ? git.repos[0] : undefined);
+  });
+  const changes = $derived(git.repos.reduce((n, r) => n + r.files.length, 0));
+
+  function showGit() {
+    ws.sidebarOpen = true;
+    ws.sideView = 'git';
+    ws.persist();
+  }
 </script>
 
 <footer>
   <span class="left">
+    {#if repo}
+      <button class="branch" title="{repo.root || 'workspace'}: {repo.branch || 'detached HEAD'}{repo.upstream ? ` → ${repo.upstream}` : ''} (Source Control)" onclick={showGit}>
+        <Icon name="git" size={13} />{repo.branch || repo.head.slice(0, 7) || 'no commits'}{#if repo.ahead || repo.behind}<span>↓{repo.behind} ↑{repo.ahead}</span>{/if}
+      </button>
+    {/if}
+    {#if changes}<button class="branch" title="Changed files (Source Control)" onclick={showGit}>{changes} changed</button>{/if}
     {#if doc}
       <span title={doc.path}>{doc.path}</span>
       {#if doc.saving}<span>Saving…</span>{:else if doc.dirty}<span>● unsaved</span>{/if}
@@ -44,7 +64,23 @@
     gap: 16px;
     min-width: 0;
   }
-  .left span:first-child {
+  .branch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 100%;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    flex: none;
+  }
+  .branch:hover {
+    background: var(--hover);
+  }
+  .left > span:first-of-type {
     overflow: hidden;
     text-overflow: ellipsis;
   }

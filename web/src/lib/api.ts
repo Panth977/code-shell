@@ -75,6 +75,43 @@ export interface StartState {
   nextRunAt?: number;
 }
 
+export interface GitFile {
+  path: string;
+  orig?: string;
+  /** index (staged) state: M A D R C T U, '.' unchanged, '?' untracked */
+  x: string;
+  /** working tree state, same letters */
+  y: string;
+  conflict?: boolean;
+}
+export interface GitRepo {
+  root: string;
+  outer?: boolean;
+  branch: string;
+  head: string;
+  upstream?: string;
+  ahead: number;
+  behind: number;
+  files: GitFile[];
+  truncated?: boolean;
+  error?: string;
+}
+export interface GitShow {
+  exists: boolean;
+  content?: string;
+  binary?: boolean;
+  tooLarge?: boolean;
+}
+export interface GitCommit {
+  sha: string;
+  short: string;
+  author: string;
+  email: string;
+  time: number;
+  subject: string;
+  refs?: string;
+}
+
 export const api = {
   me: () => req<{ user: string }>('GET', 'api/me'),
   login: (user: string, password: string) => req<{ user: string }>('POST', 'api/login', { user, password }),
@@ -113,6 +150,18 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, (await res.json().catch(() => ({}))).error ?? res.statusText);
     return (await res.json()) as string[];
   },
+
+  gitStatus: (rescan = false) => req<{ git: boolean; repos: GitRepo[] }>('GET', `api/git/status${rescan ? '?rescan=1' : ''}`),
+  /** A file at a ref: 'HEAD', a sha (optionally `^`), or 'index' for the staged version. */
+  gitShow: (path: string, ref: string) => req<GitShow>('GET', `api/git/show?path=${q(path)}&ref=${q(ref)}`),
+  gitLog: (repo: string, n = 50, skip = 0) => req<GitCommit[]>('GET', `api/git/log?repo=${q(repo)}&n=${n}&skip=${skip}`),
+  gitCommitFiles: (repo: string, sha: string) => req<{ sha: string; files: GitFile[] }>('GET', `api/git/commit?repo=${q(repo)}&sha=${q(sha)}`),
+  gitStage: (paths: string[]) => req<void>('POST', 'api/git/stage', { paths }),
+  gitUnstage: (paths: string[]) => req<void>('POST', 'api/git/unstage', { paths }),
+  gitDiscard: (paths: string[], untracked: string[]) => req<void>('POST', 'api/git/discard', { paths, untracked }),
+  gitCommit: (repo: string, message: string, opts: { amend?: boolean; all?: boolean } = {}) =>
+    req<{ sha: string }>('POST', 'api/git/commit', { repo, message, ...opts }),
+  gitRemote: (op: 'fetch' | 'pull' | 'push', repo: string) => req<void>('POST', `api/git/${op}`, { repo }),
 
   startState: () => req<StartState>('GET', 'api/start'),
   startRestart: () => req<void>('POST', 'api/start/restart'),

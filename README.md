@@ -3,8 +3,8 @@
 A lightweight browser workspace that runs inside a container, built to replace Node-RED for per-client integrations and one-off jobs.
 You get a file editor, VS Code-style terminals, and a supervised `start.sh`. You don't need a git repo or a CI/CD pipeline for every small custom integration.
 
-- **Backend:** Go, one ~10 MB static binary with the UI embedded. It only serves plain files and PTYs: no language servers and no compilers.
-- **Frontend:** Svelte 5, CodeMirror 6 (editor) and xterm.js (terminals). Syntax modes are loaded per file type.
+- **Backend:** Go, one ~10 MB static binary with the UI embedded. It only serves plain files, PTYs and the `git` CLI: no language servers and no compilers.
+- **Frontend:** Svelte 5, CodeMirror 6 (editor, with @codemirror/merge for diffs) and xterm.js (terminals). Syntax modes are loaded per file type.
 
 ## How it works
 
@@ -82,6 +82,17 @@ On Linux and Windows, Ctrl+letter keys typed inside a terminal go to the shell (
 - **Shift+Enter** sends `ESC CR` (the same as Option+Enter), which TUIs read as "new line" rather than "submit".
 - **Paths and files:** drop a file from the explorer onto a terminal to type its absolute path. Drop files from your computer, or paste a screenshot/image/copied file with ⌘V (Ctrl+Shift+V), and they are uploaded to `$TMPDIR/codeshell-drops/` (removed after a day, never in `/code`) and their paths are typed in. Ctrl+V with an image on the clipboard does the same (Claude Code's image-paste key); otherwise it is sent to the terminal as usual.
 
+### Git
+
+codeshell shows the git repositories in `/code` visually: the code dir itself (or a repo that contains it) and any repo up to four folders below it, so a `/code` with several checkouts works. It runs the container's `git`; nothing is reimplemented.
+
+- **Explorer:** changed files are coloured and carry a letter (`M` modified, `A` added, `U` untracked, `D` deleted, `R` renamed, `!` conflict); folders with changes inside get a dot.
+- **Editor gutter:** a bar next to the text marks lines added (green) or changed (blue) since the last commit, and a red wedge marks deleted lines. It updates as you type. Click it to open the diff.
+- **Diff tabs:** side by side, HEAD (or the staged version) on the left, the file on the right. The working-tree side is editable and saves like any tab; the arrows between the sides revert one change. Also opened from Source Control, a tab's *Open Changes* or a commit in the history.
+- **Source Control** (sidebar tab, or click the branch in the status bar): staged changes, changes and merge conflicts per repo, with stage, unstage and discard per file or all at once; a commit box (⌘Enter / Ctrl+Enter; *Commit All* when nothing is staged; *Amend*); fetch, pull (fast-forward only) and push; and the commit history, where each commit lists its files and opens their diffs.
+
+Pull and push never prompt for credentials: set up an SSH key or a credential helper in the container first (from a terminal).
+
 Editor tabs can be dragged between groups, or dropped on the right side of a group to open a new split. Files can be dragged in the explorer to move them, or dropped from your desktop to upload them.
 
 ## Develop
@@ -100,6 +111,7 @@ cmd/codeshell/       main: wiring, CSRF guard, gzip, graceful stop
 internal/config/     env config
 internal/auth/       single-user login, HMAC session cookie, login back-off
 internal/fsapi/      list/read/write/create/rename/delete/find/upload/download, confined to the code dir
+internal/gitapi/     git status, file at a ref, stage/unstage/discard/commit, fetch/pull/push, history (runs `git`)
 internal/term/       PTY sessions, websocket bridge, start.sh supervisor
 internal/web/        embedded UI
 web/                 Svelte app

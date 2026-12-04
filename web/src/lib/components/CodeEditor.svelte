@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { EditorState } from '@codemirror/state';
+  import { EditorState, Prec } from '@codemirror/state';
   import { EditorView } from '@codemirror/view';
   import { onDestroy } from 'svelte';
   import { baseExtensions, languageCompartment, loadLanguage } from '../cm';
+  import { git } from '../git.svelte';
+  import { gitGutter, setGitBase } from '../gitgutter';
   import { ws, type Doc } from '../workspace.svelte';
 
   let { doc, groupId, visible }: { doc: Doc; groupId: number; visible: boolean } = $props();
@@ -25,6 +27,7 @@
         doc: doc.text(),
         extensions: baseExtensions([
           lang.of([]),
+          Prec.low(gitGutter(() => git.openFileDiff(doc.path, groupId))), // after the line numbers, next to the text
           EditorView.updateListener.of((u) => {
             doc.onUpdate(u);
             if (u.view.hasFocus && (u.selectionSet || u.docChanged || u.focusChanged)) cursor(u.view);
@@ -42,6 +45,7 @@
     lastPath = doc.path;
     doc.views.add(v);
     doc.updateDirty(v);
+    if (doc.gitBase !== null) v.dispatch({ effects: setGitBase.of(doc.gitBase) });
     void loadLanguage(doc.path).then((ext) => view === v && v.dispatch({ effects: lang.reconfigure(ext) }));
     if (visible && ws.activeGroupId === groupId) v.focus();
   });
@@ -55,6 +59,12 @@
       if (ws.activeGroupId === groupId && !document.querySelector('[role=dialog]')) v.focus();
       cursor(v);
     });
+  });
+
+  // the change gutter follows the file's text at HEAD
+  $effect(() => {
+    const base = doc.gitBase;
+    view?.dispatch({ effects: setGitBase.of(base) });
   });
 
   // a renamed file may need a different language

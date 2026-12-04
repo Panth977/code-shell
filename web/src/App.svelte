@@ -10,6 +10,7 @@
   import StatusBar from './lib/components/StatusBar.svelte';
   import TopBar from './lib/components/TopBar.svelte';
   import { confirm } from './lib/dialog.svelte';
+  import { git } from './lib/git.svelte';
   import { startDrag } from './lib/drag';
   import { terms } from './lib/terminals.svelte';
   import { applyTheme, initialTheme } from './lib/themes';
@@ -37,7 +38,11 @@
   $effect(() => {
     if (!user) return;
     terms.poll();
-    return () => terms.stopPolling();
+    git.start();
+    return () => {
+      terms.stopPolling();
+      git.stop();
+    };
   });
 
   async function logout() {

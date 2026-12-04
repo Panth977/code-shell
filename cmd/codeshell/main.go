@@ -19,6 +19,7 @@ import (
 	"github.com/Panth977/code-shell/internal/auth"
 	"github.com/Panth977/code-shell/internal/config"
 	"github.com/Panth977/code-shell/internal/fsapi"
+	"github.com/Panth977/code-shell/internal/gitapi"
 	"github.com/Panth977/code-shell/internal/term"
 	"github.com/Panth977/code-shell/internal/web"
 )
@@ -44,6 +45,7 @@ func main() {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) })
 	protect := func(h http.Handler) http.Handler { return a.Require(csrf(h)) }
 	fsapi.New(cfg.CodeDir).Register(mux, protect)
+	gitapi.New(cfg.CodeDir).Register(mux, protect)
 	var origins []string
 	if v := os.Getenv("CODESHELL_ALLOWED_ORIGINS"); v != "" {
 		origins = strings.Split(v, ",")

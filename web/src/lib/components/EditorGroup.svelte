@@ -4,8 +4,10 @@
   import { terms } from '../terminals.svelte';
   import type { Theme } from '../themes';
   import { expandTo, tree } from '../tree.svelte';
-  import { isTermTab, modKey, termOfTab, ws, type Group } from '../workspace.svelte';
+  import { diffHint, git } from '../git.svelte';
+  import { diffOfTab, docPathOfTab, isDiffTab, isTermTab, modKey, termOfTab, ws, type Group } from '../workspace.svelte';
   import CodeEditor from './CodeEditor.svelte';
+  import DiffView from './DiffView.svelte';
   import Icon from './Icon.svelte';
   import TerminalView from './TerminalView.svelte';
 
@@ -20,6 +22,8 @@
 
   function label(p: string) {
     if (isTermTab(p)) return { name: terms.title(termOfTab(p)), hint: '' };
+    const d = isDiffTab(p) ? diffOfTab(p) : null;
+    if (d) return { name: base(d.p), hint: diffHint(d.l, d.r) };
     const b = base(p);
     const clash = group.tabs.some((o) => o !== p && base(o) === b);
     return { name: b, hint: clash ? dirOf(p) || './' : '' };
@@ -50,8 +54,23 @@
     ]);
   }
 
+  function diffMenu(p: string, e: MouseEvent) {
+    const d = diffOfTab(p);
+    openMenu(e, [
+      { label: 'Close', hint: 'Alt+W', action: () => ws.close(p, group.id) },
+      { label: 'Close Others', action: () => ws.closeOthers(p, group.id) },
+      { label: 'Close All', action: () => ws.closeAll(group.id) },
+      { separator: true },
+      { label: 'Open File', disabled: !d, action: () => d && ws.open(d.p, group.id) },
+      { label: 'Split Right', hint: `${modKey}\\`, action: () => (select(p), ws.split(group.id)) },
+      { separator: true },
+      { label: 'Copy Path', action: () => d && navigator.clipboard?.writeText(d.p) },
+    ]);
+  }
+
   function tabMenu(p: string, e: MouseEvent) {
     if (isTermTab(p)) return termMenu(p, e);
+    if (isDiffTab(p)) return diffMenu(p, e);
     openMenu(e, [
       { label: 'Close', hint: 'Alt+W', action: () => ws.close(p, group.id) },
       { label: 'Close Others', action: () => ws.closeOthers(p, group.id) },
@@ -59,6 +78,7 @@
       { separator: true },
       { label: 'Save', hint: `${modKey}S`, disabled: !ws.docs.get(p)?.dirty, action: () => ws.save(p) },
       { label: 'Split Right', hint: `${modKey}\\`, action: () => (select(p), ws.split(group.id)) },
+      { label: 'Open Changes', disabled: !git.fileMark(p) || git.fileMark(p)?.kind === 'untracked', action: () => git.openFileDiff(p, group.id) },
       { separator: true },
       { label: 'Copy Path', action: () => navigator.clipboard?.writeText(p) },
       {
@@ -140,8 +160,9 @@
 <section class="group" class:active={isActive} onmousedown={() => (ws.activeGroupId = group.id)}>
   <div class="tabs" role="tablist" tabindex="-1" ondragover={stripDragover} ondragleave={() => (dropIndex = null)} ondrop={(e) => dropped(e, dropIndex ?? undefined)}>
     {#each group.tabs as p, i (p)}
-      {@const d = ws.docs.get(p)}
+      {@const d = ws.docs.get(docPathOfTab(p) ?? '')}
       {@const l = label(p)}
+      {@const m = isTermTab(p) ? undefined : git.fileMark(diffOfTab(p)?.p ?? p)}
       <div
         class="tab"
         class:current={group.active === p}
@@ -150,7 +171,7 @@
         role="tab"
         tabindex="0"
         aria-selected={group.active === p}
-        title={p}
+        title={isDiffTab(p) ? `${diffOfTab(p)?.p} (${l.hint})` : isTermTab(p) ? l.name : p}
         draggable="true"
         onclick={() => select(p)}
         onauxclick={(e) => e.button === 1 && ws.close(p, group.id)}
@@ -161,7 +182,8 @@
         ondrop={(e) => dropped(e, dropIndex ?? i)}
       >
         {#if isTermTab(p)}<Icon name={termOfTab(p) === 'start' ? 'play' : 'terminal'} size={14} />{/if}
-        <span class="name">{l.name}</span>
+        {#if isDiffTab(p)}<Icon name="diff" size={14} />{/if}
+        <span class="name" style:color={m && !isDiffTab(p) ? `var(--git-fg-${m.kind})` : undefined}>{l.name}</span>
         {#if l.hint}<span class="hint">{l.hint}</span>{/if}
         <button
           class="close"
@@ -193,6 +215,8 @@
         <div class="term-tab" class:shown={group.active === p}>
           <TerminalView id={termOfTab(p)} visible={group.active === p} {theme} {isAppShortcut} />
         </div>
+      {:else if isDiffTab(p)}
+        <DiffView tab={p} groupId={group.id} visible={group.active === p} />
       {:else}
         {@const d = ws.docs.get(p)}
         {#if d}<CodeEditor doc={d} groupId={group.id} visible={group.active === p} />{/if}

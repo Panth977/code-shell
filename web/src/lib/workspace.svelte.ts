@@ -15,6 +15,40 @@ export const isTermTab = (p: string) => p.startsWith(TERM_TAB);
 export const termTab = (id: string) => TERM_TAB + id;
 export const termOfTab = (p: string) => p.slice(TERM_TAB.length);
 
+/**
+ * `diff:<json>` tabs compare a file between two versions. A side is 'HEAD', a commit sha (`<sha>^` for its parent),
+ * 'index' (staged), 'work' (the file on disk, editable) or 'deleted' (empty: the file is gone from disk). `o` is the left side's path when the file was renamed.
+ */
+export interface DiffSpec {
+  p: string;
+  l: string;
+  r: string;
+  o?: string;
+}
+export const DIFF_TAB = 'diff:';
+export const isDiffTab = (p: string) => p.startsWith(DIFF_TAB);
+export const diffTab = (s: DiffSpec) => DIFF_TAB + JSON.stringify(s.o ? { p: s.p, l: s.l, r: s.r, o: s.o } : { p: s.p, l: s.l, r: s.r });
+export function diffOfTab(p: string): DiffSpec | null {
+  try {
+    const s = JSON.parse(p.slice(DIFF_TAB.length));
+    return typeof s?.p === 'string' && typeof s.l === 'string' && typeof s.r === 'string' ? s : null;
+  } catch {
+    return null;
+  }
+}
+/** The file a tab edits: the path for a file tab, the file of an editable diff, else null. */
+export function docPathOfTab(p: string): string | null {
+  if (isTermTab(p)) return null;
+  if (!isDiffTab(p)) return p;
+  const d = diffOfTab(p);
+  return d && d.r === 'work' ? d.p : null;
+}
+/** The file a tab is about (also for read-only diffs). */
+export function filePathOfTab(p: string): string | null {
+  if (isTermTab(p)) return null;
+  return isDiffTab(p) ? (diffOfTab(p)?.p ?? null) : p;
+}
+
 export class Doc {
   path = $state('');
   loading = $state(true);
@@ -23,6 +57,9 @@ export class Doc {
   tooLarge = $state(false);
   dirty = $state(false);
   saving = $state(false);
+  /** The file's text at HEAD for the change gutter; null = not tracked by git (no gutter). */
+  gitBase = $state<string | null>(null);
+  gitSig = ''; // what gitBase was loaded for (repo head + tracked)
   saved = ''; // text as last loaded/saved
   version = '';
   views = new Set<EditorView>();
@@ -81,6 +118,7 @@ interface Persisted {
   panel: number;
   panelOpen: boolean;
   sidebarOpen: boolean;
+  sideView?: 'files' | 'git';
 }
 
 const KEY = 'codeshell.layout';
@@ -95,11 +133,14 @@ class Workspace {
   panelHeight = $state(280);
   panelOpen = $state(true);
   sidebarOpen = $state(true);
+  sideView = $state<'files' | 'git'>('files');
   cursor = $state({ line: 1, col: 1, sel: 0 });
   treeVersion = $state(0); // bump to make the file tree refetch
   private nextGroup = 1;
   /** Set by the terminals store: a terminal tab left the editor area. */
   onTermTabClosed: (id: string) => void = () => {};
+  /** Set by the git store: a file was saved or reloaded, so git status may have changed. */
+  onDiskChange: () => void = () => {};
 
   constructor() {
     this.restore();
@@ -114,6 +155,12 @@ class Workspace {
 
   get activePath(): string | null {
     return this.activeGroup?.active ?? null;
+  }
+
+  /** The document behind the active tab (a file, or the editable side of a diff). */
+  get activeDoc(): Doc | undefined {
+    const p = this.activePath && docPathOfTab(this.activePath);
+    return p ? this.docs.get(p) : undefined;
   }
 
   doc(path: string): Doc {
@@ -139,6 +186,7 @@ class Workspace {
       d.error = errorText(e);
     } finally {
       d.loading = false;
+      this.onDiskChange(); // lets git load the change-gutter base
     }
   }
 
@@ -147,7 +195,10 @@ class Workspace {
     if (isTermTab(path)) {
       // a terminal lives in one place only
       for (const o of this.groups) if (o !== g && o.tabs.includes(path)) this.dropTab(o, path);
-    } else this.doc(path);
+    } else {
+      const dp = docPathOfTab(path);
+      if (dp) this.doc(dp);
+    }
     if (!g.tabs.includes(path)) {
       const at = g.active ? g.tabs.indexOf(g.active) + 1 : g.tabs.length;
       g.tabs.splice(at, 0, path);
@@ -157,8 +208,11 @@ class Workspace {
     this.persist();
   }
 
+  /** How many tabs (files and editable diffs) show this file. */
   private openCount(path: string) {
-    return this.groups.filter((g) => g.tabs.includes(path)).length;
+    let n = 0;
+    for (const g of this.groups) for (const t of g.tabs) if (docPathOfTab(t) === path) n++;
+    return n;
   }
 
   async close(path: string, groupId: number, force = false): Promise<boolean> {
@@ -171,22 +225,23 @@ class Workspace {
       this.onTermTabClosed(termOfTab(path));
       return true;
     }
-    const d = this.docs.get(path);
-    if (!force && d?.dirty && this.openCount(path) === 1) {
-      const name = path.split('/').pop();
+    const dp = docPathOfTab(path);
+    const d = dp ? this.docs.get(dp) : undefined;
+    if (!force && dp && d?.dirty && this.openCount(dp) === 1) {
+      const name = dp.split('/').pop();
       const r = await choose(`Save changes to ${name}?`, 'Your changes will be lost if you do not save them.', [
         { label: 'Cancel', value: 'cancel' },
         { label: "Don't Save", value: 'discard' },
         { label: 'Save', value: 'save', primary: true },
       ]);
       if (r === 'cancel') return false;
-      if (r === 'save' && !(await this.save(path))) return false;
+      if (r === 'save' && !(await this.save(dp))) return false;
     }
     const i = g.tabs.indexOf(path);
     if (i < 0) return true;
     g.tabs.splice(i, 1);
     if (g.active === path) g.active = g.tabs[Math.min(i, g.tabs.length - 1)] ?? null;
-    if (this.openCount(path) === 0) this.docs.delete(path);
+    if (dp && this.openCount(dp) === 0) this.docs.delete(dp);
     if (g.tabs.length === 0 && this.groups.length > 1) this.removeGroup(g.id);
     this.persist();
     return true;
@@ -294,7 +349,8 @@ class Workspace {
     this.groupSizes = this.groupSizes.map((s) => s / sum);
   }
 
-  async save(path = this.activePath ?? ''): Promise<boolean> {
+  async save(tab = this.activePath ?? ''): Promise<boolean> {
+    const path = docPathOfTab(tab) ?? '';
     const d = this.docs.get(path);
     if (!d || d.loading || d.binary || d.tooLarge) return false;
     const text = d.text();
@@ -305,6 +361,7 @@ class Workspace {
       d.saved = text;
       for (const v of d.views) d.updateDirty(v);
       if (!d.views.size) d.dirty = false;
+      this.onDiskChange();
       return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -358,6 +415,7 @@ class Workspace {
   async refreshOpen() {
     await Promise.all([...this.docs.values()].map((d) => this.reload(d)));
     this.treeVersion++;
+    this.onDiskChange();
   }
 
   /** Keep tabs pointing at renamed files/folders. */
@@ -371,9 +429,13 @@ class Workspace {
         this.docs.set(np, d);
       }
     }
+    const mapTab = (t: string) => {
+      const d = isDiffTab(t) ? diffOfTab(t) : null;
+      return d ? diffTab({ ...d, p: map(d.p) }) : map(t);
+    };
     for (const g of this.groups) {
-      g.tabs = g.tabs.map(map);
-      if (g.active) g.active = map(g.active);
+      g.tabs = g.tabs.map(mapTab);
+      if (g.active) g.active = mapTab(g.active);
     }
     const ex: Record<string, boolean> = {};
     for (const [k, v] of Object.entries(this.expanded)) ex[map(k)] = v;
@@ -383,7 +445,10 @@ class Workspace {
 
   /** Close tabs of deleted files/folders without asking. */
   deleted(path: string) {
-    const gone = (p: string) => p === path || p.startsWith(path + '/');
+    const gone = (t: string) => {
+      const p = filePathOfTab(t);
+      return !!p && (p === path || p.startsWith(path + '/'));
+    };
     for (const g of [...this.groups]) for (const p of [...g.tabs]) if (gone(p)) void this.close(p, g.id, true);
   }
 
@@ -401,6 +466,7 @@ class Workspace {
       panel: this.panelHeight,
       panelOpen: this.panelOpen,
       sidebarOpen: this.sidebarOpen,
+      sideView: this.sideView,
     };
     try {
       localStorage.setItem(KEY, JSON.stringify(data));
@@ -424,7 +490,11 @@ class Workspace {
       g.active = pg.active && pg.tabs.includes(pg.active) ? pg.active : pg.tabs[0];
       this.groups.push(g);
     }
-    for (const g of this.groups) for (const p of g.tabs) if (!isTermTab(p)) this.doc(p);
+    for (const g of this.groups)
+      for (const p of g.tabs) {
+        const dp = docPathOfTab(p);
+        if (dp) this.doc(dp);
+      }
     if (this.groups[data.activeGroup]) this.activeGroupId = this.groups[data.activeGroup].id;
     if (data.sizes?.length === this.groups.length) this.groupSizes = data.sizes;
     this.expanded = { '': true };
@@ -433,6 +503,7 @@ class Workspace {
     if (data.panel) this.panelHeight = data.panel;
     this.panelOpen = data.panelOpen ?? true;
     this.sidebarOpen = data.sidebarOpen ?? true;
+    this.sideView = data.sideView === 'git' ? 'git' : 'files';
   }
 }
 
