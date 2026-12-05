@@ -64,7 +64,57 @@ func New(root string) *API {
 		root = r
 	}
 	_, err := exec.LookPath("git")
+	if err == nil {
+		setupJunkIgnore()
+	}
 	return &API{root: root, gitFound: err == nil}
+}
+
+// OS and editor droppings nobody means to commit. Most people ignore them in a
+// global excludes file on their own machine; a container usually has none, so
+// without this every repo would list .DS_Store & co. as untracked.
+const junkIgnore = `.DS_Store
+._*
+.AppleDouble
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+desktop.ini
+__pycache__/
+*.pyc
+*.swp
+*~
+`
+
+// extraConfig is added to every git call (see setupJunkIgnore).
+var extraConfig []string
+
+// setupJunkIgnore makes git ignore junkIgnore when the user has no global
+// excludes file of their own (core.excludesFile, or git's default
+// $XDG_CONFIG_HOME/git/ignore). A user's own file always wins.
+func setupJunkIgnore() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if b, err := exec.CommandContext(ctx, "git", "config", "--global", "--get", "core.excludesFile").Output(); err == nil && strings.TrimSpace(string(b)) != "" {
+		return
+	}
+	cfg := os.Getenv("XDG_CONFIG_HOME")
+	if cfg == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			cfg = filepath.Join(h, ".config")
+		}
+	}
+	if cfg != "" {
+		if _, err := os.Stat(filepath.Join(cfg, "git", "ignore")); err == nil {
+			return
+		}
+	}
+	f := filepath.Join(os.TempDir(), "codeshell-git-ignore")
+	if err := os.WriteFile(f, []byte(junkIgnore), 0o644); err != nil {
+		return
+	}
+	extraConfig = []string{"-c", "core.excludesFile=" + f}
 }
 
 func (a *API) Register(mux *http.ServeMux, wrap func(http.Handler) http.Handler) {
@@ -92,7 +142,8 @@ func (e *gitError) Error() string { return e.msg }
 // by another uid than the server, so safe.directory is relaxed: anyone signed in
 // already has a root shell here.
 func git(ctx context.Context, dir string, stdin []byte, args ...string) ([]byte, error) {
-	full := append([]string{"-c", "safe.directory=*", "-c", "core.quotepath=false", "-c", "color.ui=false"}, args...)
+	full := append([]string{"-c", "safe.directory=*", "-c", "core.quotepath=false", "-c", "color.ui=false"}, extraConfig...)
+	full = append(full, args...)
 	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C", "GIT_PAGER=cat")

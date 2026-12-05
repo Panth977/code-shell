@@ -257,3 +257,34 @@ func TestOuterRepoIgnoringCodeDir(t *testing.T) {
 		t.Fatalf("status: %+v", st)
 	}
 }
+
+// .DS_Store and other OS junk are not listed when the user has no global excludes file.
+func TestJunkIgnored(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
+	saved := extraConfig
+	t.Cleanup(func() { extraConfig = saved })
+	extraConfig = nil
+	root := t.TempDir()
+	newRepo(t, root)
+	write(t, filepath.Join(root, ".DS_Store"), "x")
+	write(t, filepath.Join(root, "src/.DS_Store"), "x")
+	write(t, filepath.Join(root, "src/__pycache__/a.pyc"), "x")
+	write(t, filepath.Join(root, "src/real.txt"), "x")
+	s := serve(t, root) // New() sets up the junk ignore
+	var st statusRes
+	call(t, s, "GET", "/api/git/status", "", &st)
+	if got := files(st.Repos[0]); len(got) != 1 || got["src/"] != "??" {
+		t.Fatalf("files: %v", got)
+	}
+	os.Remove(filepath.Join(root, "src/real.txt"))
+	call(t, s, "GET", "/api/git/status", "", &st)
+	if got := files(st.Repos[0]); len(got) != 0 {
+		t.Fatalf("junk listed: %v", got)
+	}
+}
