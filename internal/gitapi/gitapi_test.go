@@ -258,7 +258,7 @@ func TestOuterRepoIgnoringCodeDir(t *testing.T) {
 	}
 }
 
-// .DS_Store and other OS junk are not listed when the user has no global excludes file.
+// .DS_Store and other OS junk are not listed, next to the user's own global excludes.
 func TestJunkIgnored(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("no git")
@@ -270,8 +270,10 @@ func TestJunkIgnored(t *testing.T) {
 	saved := extraConfig
 	t.Cleanup(func() { extraConfig = saved })
 	extraConfig = nil
+	write(t, filepath.Join(home, ".config/git/ignore"), "*.secret\n") // the user's own rules still apply
 	root := t.TempDir()
 	newRepo(t, root)
+	write(t, filepath.Join(root, "a.secret"), "x")
 	write(t, filepath.Join(root, ".DS_Store"), "x")
 	write(t, filepath.Join(root, "src/.DS_Store"), "x")
 	write(t, filepath.Join(root, "src/__pycache__/a.pyc"), "x")

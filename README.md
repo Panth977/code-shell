@@ -91,7 +91,7 @@ codeshell shows the git repositories in `/code` visually: the code dir itself (o
 - **Diff tabs:** side by side, HEAD (or the staged version) on the left, the file on the right. The working-tree side is editable and saves like any tab; the arrows between the sides revert one change. Also opened from Source Control, a tab's *Open Changes* or a commit in the history.
 - **Source Control** (sidebar tab, or click the branch in the status bar): staged changes, changes and merge conflicts per repo, with stage, unstage and discard per file or all at once; a commit box (⌘Enter / Ctrl+Enter; *Commit All* when nothing is staged; *Amend*); fetch, pull (fast-forward only) and push; and the commit history, where each commit lists its files and opens their diffs.
 
-OS and editor junk (`.DS_Store`, `._*`, `Thumbs.db`, `__pycache__/`, `*.pyc`, `*.swp`, `*~`…) is ignored when the container has no global git excludes file of its own (`core.excludesFile` or `~/.config/git/ignore`); if it has one, that one is used instead.
+OS and editor junk (`.DS_Store`, `._*`, `Thumbs.db`, `__pycache__/`, `*.pyc`, `*.swp`, `*~`…) is always ignored, on top of your own global excludes (`core.excludesFile` or `~/.config/git/ignore`). `git` in a terminal does not know these defaults; add them to your global excludes file to match.
 
 Pull and push never prompt for credentials: set up an SSH key or a credential helper in the container first (from a terminal).
 

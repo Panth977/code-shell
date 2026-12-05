@@ -71,8 +71,8 @@ func New(root string) *API {
 }
 
 // OS and editor droppings nobody means to commit. Most people ignore them in a
-// global excludes file on their own machine; a container usually has none, so
-// without this every repo would list .DS_Store & co. as untracked.
+// global excludes file on their laptop; a container rarely has them, so without
+// this every repo would list .DS_Store & co. as untracked.
 const junkIgnore = `.DS_Store
 ._*
 .AppleDouble
@@ -90,28 +90,36 @@ __pycache__/
 // extraConfig is added to every git call (see setupJunkIgnore).
 var extraConfig []string
 
-// setupJunkIgnore makes git ignore junkIgnore when the user has no global
-// excludes file of their own (core.excludesFile, or git's default
-// $XDG_CONFIG_HOME/git/ignore). A user's own file always wins.
+// setupJunkIgnore points git at an excludes file holding the user's own
+// global excludes (core.excludesFile, or git's default $XDG_CONFIG_HOME/git/ignore)
+// followed by junkIgnore, so both apply: git reads only one such file.
 func setupJunkIgnore() {
+	var own string
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if b, err := exec.CommandContext(ctx, "git", "config", "--global", "--get", "core.excludesFile").Output(); err == nil && strings.TrimSpace(string(b)) != "" {
-		return
+	if b, err := exec.CommandContext(ctx, "git", "config", "--global", "--path", "--get", "core.excludesFile").Output(); err == nil {
+		own = strings.TrimSpace(string(b))
 	}
-	cfg := os.Getenv("XDG_CONFIG_HOME")
-	if cfg == "" {
-		if h, err := os.UserHomeDir(); err == nil {
-			cfg = filepath.Join(h, ".config")
+	if own == "" {
+		cfg := os.Getenv("XDG_CONFIG_HOME")
+		if cfg == "" {
+			if h, err := os.UserHomeDir(); err == nil {
+				cfg = filepath.Join(h, ".config")
+			}
+		}
+		if cfg != "" {
+			own = filepath.Join(cfg, "git", "ignore")
 		}
 	}
-	if cfg != "" {
-		if _, err := os.Stat(filepath.Join(cfg, "git", "ignore")); err == nil {
-			return
+	content := []byte{}
+	if own != "" {
+		if b, err := os.ReadFile(own); err == nil {
+			content = append(b, '\n')
 		}
 	}
+	content = append(content, "# codeshell defaults\n"+junkIgnore...)
 	f := filepath.Join(os.TempDir(), "codeshell-git-ignore")
-	if err := os.WriteFile(f, []byte(junkIgnore), 0o644); err != nil {
+	if err := os.WriteFile(f, content, 0o644); err != nil {
 		return
 	}
 	extraConfig = []string{"-c", "core.excludesFile=" + f}
