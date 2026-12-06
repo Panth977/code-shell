@@ -93,6 +93,8 @@ export interface GitRepo {
   ahead: number;
   behind: number;
   files: GitFile[];
+  /** gitignored paths (an ignored folder as a whole ends in '/') */
+  ignored?: string[];
   truncated?: boolean;
   error?: string;
 }

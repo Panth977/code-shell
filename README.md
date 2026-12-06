@@ -86,7 +86,7 @@ On Linux and Windows, Ctrl+letter keys typed inside a terminal go to the shell (
 
 codeshell shows the git repositories in `/code` visually: the code dir itself (or a repo that contains it) and any repo up to four folders below it, so a `/code` with several checkouts works. It runs the container's `git`; nothing is reimplemented.
 
-- **Explorer:** changed files are coloured and carry a letter (`M` modified, `A` added, `U` untracked, `D` deleted, `R` renamed, `!` conflict); folders with changes inside get a dot.
+- **Explorer:** changed files are coloured and carry a letter (`M` modified, `A` added, `U` untracked, `D` deleted, `R` renamed, `!` conflict); folders with changes inside get a dot. Files and folders your `.gitignore` hides (and `.git`) are dimmed.
 - **Editor gutter:** a bar next to the text marks lines added (green) or changed (blue) since the last commit, and a red wedge marks deleted lines. It updates as you type. Click it to open the diff.
 - **Diff tabs:** side by side, HEAD (or the staged version) on the left, the file on the right. The working-tree side is editable and saves like any tab; the arrows between the sides revert one change. Also opened from Source Control, a tab's *Open Changes* or a commit in the history.
 - **Source Control** (sidebar tab, or click the branch in the status bar): staged changes, changes and merge conflicts per repo, with stage, unstage and discard per file or all at once; a commit box (⌘Enter / Ctrl+Enter; *Commit All* when nothing is staged; *Amend*); fetch, pull (fast-forward only) and push; and the commit history, where each commit lists its files and opens their diffs.

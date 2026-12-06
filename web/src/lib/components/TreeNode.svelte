@@ -160,7 +160,7 @@
           <span class="name" class:dir={e.dir} class:deleted={m?.kind === 'deleted' && !e.dir} style:color={m ? `var(--git-fg-${m.kind})` : undefined}>{e.name}</span>
           {#if e.link}<Icon name="link" size={12} title="symlink" />{/if}
           {#if !e.dir && ws.docs.get(path)?.dirty}<span class="dot" title="unsaved"></span>{/if}
-          {#if m}
+          {#if m && m.kind !== 'ignored'}
             {#if e.dir}<span class="gdot" style:background="var(--git-fg-{m.kind})" title="Contains changes"></span>{:else}<span class="badge" style:color="var(--git-fg-{m.kind})" title={m.title}>{m.letter}</span>{/if}
           {/if}
         </button>

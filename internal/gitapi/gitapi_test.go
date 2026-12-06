@@ -290,3 +290,31 @@ func TestJunkIgnored(t *testing.T) {
 		t.Fatalf("junk listed: %v", got)
 	}
 }
+
+// Ignored paths come back separately (whole folders as "dir/"), never as changes.
+func TestIgnoredListed(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	root := t.TempDir()
+	newRepo(t, root)
+	write(t, filepath.Join(root, ".gitignore"), "node_modules/\n.env\n")
+	sh(t, root, "add", "-A")
+	sh(t, root, "commit", "-q", "-m", "init")
+	write(t, filepath.Join(root, ".env"), "SECRET=1\n")
+	write(t, filepath.Join(root, "node_modules/x/index.js"), "x")
+	s := serve(t, root)
+	var st statusRes
+	call(t, s, "GET", "/api/git/status", "", &st)
+	r := st.Repos[0]
+	if len(r.Files) != 0 {
+		t.Fatalf("ignored listed as changes: %+v", r.Files)
+	}
+	got := map[string]bool{}
+	for _, p := range r.Ignored {
+		got[p] = true
+	}
+	if !got[".env"] || !got["node_modules/"] || len(r.Ignored) != 2 {
+		t.Fatalf("ignored: %v", r.Ignored)
+	}
+}

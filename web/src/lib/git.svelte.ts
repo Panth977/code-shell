@@ -70,6 +70,8 @@ export function sideLabel(ref: string): string {
   return ref.slice(0, 7);
 }
 
+const IGNORED: Mark = { kind: 'ignored', letter: '', title: 'Ignored by .gitignore' };
+
 class Git {
   available = $state(true);
   loaded = $state(false);
@@ -79,6 +81,9 @@ class Git {
   files = $state<Map<string, Mark>>(new Map());
   dirs = $state<Map<string, Mark>>(new Map());
   private untrackedDirs: string[] = [];
+  /** gitignored files, and folders ignored as a whole (no trailing '/') */
+  private ignoredFiles = $state<Set<string>>(new Set());
+  private ignoredDirs = $state<string[]>([]);
   private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
   private soon: ReturnType<typeof setTimeout> | null = null;
@@ -163,6 +168,15 @@ class Git {
       this.files = files;
       this.dirs = dirs;
       this.untrackedDirs = untrackedDirs;
+      const ignFiles = new Set<string>();
+      const ignDirs: string[] = [];
+      for (const r of repos)
+        for (const p of r.ignored ?? []) {
+          if (p.endsWith('/')) ignDirs.push(p.slice(0, -1));
+          else ignFiles.add(p);
+        }
+      this.ignoredFiles = ignFiles;
+      this.ignoredDirs = ignDirs;
     }
     void this.syncBases();
   }
@@ -180,6 +194,14 @@ class Git {
     const m = this.files.get(path);
     if (m) return m;
     for (const d of this.untrackedDirs) if (path.startsWith(d + '/')) return markOf({ path, x: '?', y: '?' });
+    return this.ignoredMark(path, false);
+  }
+
+  /** Dimmed, no letter: the path is gitignored (itself, or a folder above it). */
+  private ignoredMark(path: string, dir: boolean): Mark | undefined {
+    if (!dir && this.ignoredFiles.has(path)) return IGNORED;
+    if (dir && (path === '.git' || path.endsWith('/.git') || path.includes('/.git/') || path.startsWith('.git/'))) return IGNORED;
+    for (const d of this.ignoredDirs) if (path === d || path.startsWith(d + '/')) return IGNORED;
     return undefined;
   }
 
@@ -187,7 +209,7 @@ class Git {
     const m = this.dirs.get(path);
     if (m) return m;
     for (const d of this.untrackedDirs) if (path.startsWith(d + '/')) return markOf({ path, x: '?', y: '?' });
-    return undefined;
+    return this.ignoredMark(path, true);
   }
 
   entry(path: string): GitFile | undefined {
@@ -198,7 +220,8 @@ class Git {
   private async syncBases() {
     for (const d of ws.docs.values()) {
       const r = this.repoOf(d.path);
-      const untracked = !r || this.fileMark(d.path)?.kind === 'untracked';
+      const k = this.fileMark(d.path)?.kind;
+      const untracked = !r || k === 'untracked' || k === 'ignored';
       const sig = untracked ? 'none' : `${r!.root}@${r!.head}`;
       if (sig === d.gitSig) continue;
       d.gitSig = sig;

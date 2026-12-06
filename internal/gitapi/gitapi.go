@@ -339,6 +339,10 @@ type Repo struct {
 	Behind    int    `json:"behind"`
 	Files     []File `json:"files"`
 	Truncated bool   `json:"truncated,omitempty"`
+	// Ignored lists what .gitignore (and the global excludes) hide, for the
+	// explorer to dim; a folder that is ignored as a whole ends in '/' and its
+	// contents are not listed.
+	Ignored []string `json:"ignored"`
 	Error     string `json:"error,omitempty"`
 }
 
@@ -362,8 +366,8 @@ func (a *API) status(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) repoStatus(r *http.Request, rp *repo) Repo {
-	res := Repo{Root: rp.rel, Outer: rp.prefix != "", Files: []File{}}
-	args := []string{"status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal"}
+	res := Repo{Root: rp.rel, Outer: rp.prefix != "", Files: []File{}, Ignored: []string{}}
+	args := []string{"status", "--porcelain=v2", "-z", "--branch", "--untracked-files=normal", "--ignored=traditional"}
 	if rp.prefix != "" {
 		args = append(args, "--", strings.TrimSuffix(rp.prefix, "/"))
 	}
@@ -429,6 +433,11 @@ func (a *API) repoStatus(r *http.Request, rp *repo) Repo {
 			fl = File{Path: p[10], X: p[1][:1], Y: p[1][1:], Conflict: true}
 		case '?':
 			fl = File{Path: rec[2:], X: "?", Y: "?"}
+		case '!':
+			if cp, inside := rp.toCode(rec[2:]); inside && len(res.Ignored) < maxFiles {
+				res.Ignored = append(res.Ignored, cp)
+			}
+			continue
 		default:
 			continue
 		}
