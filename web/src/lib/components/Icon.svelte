@@ -3,6 +3,7 @@
   const paths: Record<string, string> = {
     chevronRight: 'M6 4l4 4-4 4',
     chevronDown: 'M4 6l4 4 4-4',
+    files: 'M6 1.5h4.5l3 3v7.5H6zM10.5 1.5v3h3M3.5 4v10.5h7',
     file: 'M4 1.5h5l3 3v10H4zM9 1.5v3h3',
     folder: 'M1.5 3.5h4.5l1.5 1.5h7v8h-13z',
     folderOpen: 'M1.5 3.5h4.5l1.5 1.5h6v2M1.5 13l2-6h11.5l-2 6z',

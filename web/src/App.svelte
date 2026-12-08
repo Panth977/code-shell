@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, setUnauthorizedHandler } from './lib/api';
+  import ActivityBar, { showView } from './lib/components/ActivityBar.svelte';
   import ContextMenu from './lib/components/ContextMenu.svelte';
   import Dialog from './lib/components/Dialog.svelte';
   import EditorArea from './lib/components/EditorArea.svelte';
@@ -109,6 +110,9 @@
     }
     // Inside a terminal on Linux/Windows, Ctrl+letter belongs to the shell.
     if (inTerminal && !isMac) return null;
+    // VS Code's view shortcuts: ⌘⇧E Explorer, ⌃⇧G Source Control (Ctrl+Shift+E / G elsewhere)
+    if (e.shiftKey && !e.altKey && e.code === 'KeyE' && mod(e) && !(isMac && e.ctrlKey)) return () => showView('files');
+    if (e.shiftKey && !e.altKey && e.code === 'KeyG' && e.ctrlKey && !e.metaKey) return () => showView('git');
     if (mod(e) && !e.altKey) {
       if (k === 's' && !e.shiftKey) return () => void ws.save();
       if (k === 'p' && !e.shiftKey) return () => (quickOpen = true);
@@ -180,6 +184,7 @@
   <div class="app">
     <TopBar bind:theme {user} {open} onquickopen={() => (quickOpen = true)} onlogout={logout} />
     <div class="body">
+      <ActivityBar />
       {#if ws.sidebarOpen}
         <div class="sidebar" style:width="{ws.sidebarWidth}px"><Sidebar /></div>
         <!-- svelte-ignore a11y_no_static_element_interactions -->

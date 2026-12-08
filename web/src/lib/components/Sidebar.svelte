@@ -2,20 +2,12 @@
   import { untrack } from 'svelte';
   import { openMenu } from '../menu.svelte';
   import { collapseAll, move, newFile, newFolder, pickAndUpload, refreshTree, tree, upload } from '../tree.svelte';
-  import { git } from '../git.svelte';
   import { ws } from '../workspace.svelte';
   import Icon from './Icon.svelte';
   import SourceControl from './SourceControl.svelte';
   import TreeNode from './TreeNode.svelte';
 
   let rootDrop = $state(false);
-  const changes = $derived(git.repos.reduce((n, r) => n + r.files.length, 0));
-
-  function view(v: 'files' | 'git') {
-    ws.sideView = v;
-    ws.persist();
-    if (v === 'git') void git.refresh();
-  }
 
   $effect(() => {
     void ws.treeVersion;
@@ -53,17 +45,12 @@
 </script>
 
 <aside>
-  <div class="views" role="tablist">
-    <button role="tab" aria-selected={ws.sideView === 'files'} class:on={ws.sideView === 'files'} onclick={() => view('files')} title="Explorer"><Icon name="file" size={14} />Explorer</button>
-    <button role="tab" aria-selected={ws.sideView === 'git'} class:on={ws.sideView === 'git'} onclick={() => view('git')} title="Source Control">
-      <Icon name="git" size={14} />Source Control{#if changes}<span class="badge">{changes}</span>{/if}
-    </button>
-  </div>
   {#if ws.sideView === 'git'}
+    <header><span class="view-title">Source Control</span></header>
     <SourceControl />
   {:else}
   <header>
-    <span class="section-title">Workspace</span>
+    <span class="view-title">Explorer</span>
     <div class="actions">
       <button class="icon-btn" title="New File" aria-label="New File" onclick={() => newFile()}><Icon name="newFile" /></button>
       <button class="icon-btn" title="New Folder" aria-label="New Folder" onclick={() => newFolder()}><Icon name="newFolder" /></button>
@@ -97,47 +84,13 @@
     background: var(--side);
     min-width: 0;
   }
-  .views {
-    display: flex;
-    gap: 2px;
-    height: 32px;
-    padding: 0 8px;
-    border-bottom: 1px solid var(--border);
-    flex: none;
-  }
-  .views button {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    padding: 0 8px;
-    border: 0;
-    border-bottom: 1px solid transparent;
-    margin-bottom: -1px;
-    background: transparent;
-    color: var(--muted);
+  .view-title {
     font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.02em;
-    cursor: pointer;
+    color: var(--fg);
     white-space: nowrap;
-  }
-  .views button:hover {
-    color: var(--fg);
-  }
-  .views button.on {
-    color: var(--fg);
-    border-bottom-color: var(--accent);
-  }
-  .badge {
-    min-width: 16px;
-    padding: 0 4px;
-    border-radius: 8px;
-    background: var(--accent);
-    color: var(--accent-fg);
-    font-size: 10px;
-    line-height: 16px;
-    text-align: center;
   }
   header {
     display: flex;
