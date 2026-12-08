@@ -29,11 +29,36 @@
     terms.stopPolling();
   });
 
-  api
-    .me()
-    .then((r) => (user = r.user))
-    .catch(() => (user = null))
-    .finally(() => (checking = false));
+  let open = $state(false);
+
+  /**
+   * `?login=user:pass` signs in without the form (split at the first ':', so the
+   * password may contain ':'). The param is removed from the address bar and
+   * history right away; a wrong pair falls through to the normal login page.
+   */
+  function takeUrlLogin(): [string, string] | null {
+    const url = new URL(location.href);
+    const v = url.searchParams.get('login');
+    if (v === null) return null;
+    url.searchParams.delete('login');
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    const i = v.indexOf(':');
+    return i > 0 ? [v.slice(0, i), v.slice(i + 1)] : null;
+  }
+
+  (async () => {
+    const creds = takeUrlLogin();
+    try {
+      const r = await api.me();
+      user = r.user;
+      open = !!r.open;
+    } catch {
+      user = null;
+      if (creds) user = await api.login(creds[0], creds[1]).then((r) => r.user, () => null);
+    } finally {
+      checking = false;
+    }
+  })();
 
   $effect(() => {
     if (!user) return;
@@ -153,7 +178,7 @@
   <Login onlogin={(u) => (user = u)} />
 {:else}
   <div class="app">
-    <TopBar bind:theme {user} onquickopen={() => (quickOpen = true)} onlogout={logout} />
+    <TopBar bind:theme {user} {open} onquickopen={() => (quickOpen = true)} onlogout={logout} />
     <div class="body">
       {#if ws.sidebarOpen}
         <div class="sidebar" style:width="{ws.sidebarWidth}px"><Sidebar /></div>

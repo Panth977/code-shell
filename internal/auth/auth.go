@@ -22,6 +22,11 @@ import (
 
 const cookieName = "codeshell_session"
 
+// Open is the password value that turns login off: every request is treated as
+// signed in as the configured user. Only for a codeshell behind something that
+// already controls access (a local-only port, a VPN, an authenticating proxy).
+const Open = "-"
+
 type Auth struct {
 	user, pass string
 	ttl        time.Duration
@@ -72,8 +77,14 @@ func (a *Auth) token(now time.Time) string {
 	return payload + "." + a.sign(payload)
 }
 
+// IsOpen reports whether login is turned off (password "-").
+func (a *Auth) IsOpen() bool { return a.pass == Open }
+
 // Check reports whether the request carries a valid session.
 func (a *Auth) Check(r *http.Request) bool {
+	if a.IsOpen() {
+		return true
+	}
 	c, err := r.Cookie(cookieName)
 	if err != nil {
 		return false
@@ -122,6 +133,9 @@ func (a *Auth) login(ip, user, pass string) error {
 	if f != nil && time.Now().Before(f.until) {
 		return errLocked
 	}
+	if a.IsOpen() {
+		return nil
+	}
 	uok := subtle.ConstantTimeCompare([]byte(user), []byte(a.user)) == 1
 	pok := subtle.ConstantTimeCompare([]byte(pass), []byte(a.pass)) == 1
 	if uok && pok {
@@ -163,8 +177,12 @@ func (a *Auth) HandleLogin(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
 		MaxAge: int(a.ttl.Seconds()),
 	})
+	a.writeMe(w)
+}
+
+func (a *Auth) writeMe(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(`{"user":` + strconv.Quote(a.user) + `}`))
+	_, _ = w.Write([]byte(`{"user":` + strconv.Quote(a.user) + `,"open":` + strconv.FormatBool(a.IsOpen()) + `}`))
 }
 
 func (a *Auth) HandleLogout(w http.ResponseWriter, r *http.Request) {
@@ -177,8 +195,7 @@ func (a *Auth) HandleMe(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(`{"user":` + strconv.Quote(a.user) + `}`))
+	a.writeMe(w)
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {

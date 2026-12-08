@@ -19,7 +19,7 @@ type Config struct {
 	StartRestart string        // no | on-failure | always
 	StateDir     string        // codeshell's own state (session secret)
 	User         string        // login user
-	Password     string        // login password (plain, from env)
+	Password     string        // login password (plain, from env); "-" turns login off
 	Shell        string        // shell for new terminals
 	SessionTTL   time.Duration // login lifetime
 	Scrollback   int           // bytes of terminal output kept for reattach
@@ -66,6 +66,9 @@ func Load() (*Config, error) {
 		_, _ = rand.Read(b)
 		c.Password = hex.EncodeToString(b)
 		fmt.Fprintf(os.Stderr, "codeshell: CODESHELL_PASSWORD not set; generated password for %q: %s\n", c.User, c.Password)
+	}
+	if c.Password == "-" {
+		fmt.Fprintf(os.Stderr, "codeshell: CODESHELL_PASSWORD is \"-\": login is OFF, anyone who can reach %s gets a shell\n", c.Addr)
 	}
 	return c, nil
 }

@@ -115,7 +115,7 @@ export interface GitCommit {
 }
 
 export const api = {
-  me: () => req<{ user: string }>('GET', 'api/me'),
+  me: () => req<{ user: string; open?: boolean }>('GET', 'api/me'),
   login: (user: string, password: string) => req<{ user: string }>('POST', 'api/login', { user, password }),
   logout: () => req<void>('POST', 'api/logout'),
 

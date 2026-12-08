@@ -5,7 +5,7 @@
   import Icon from './Icon.svelte';
   import StartBadge from './StartBadge.svelte';
 
-  let { theme = $bindable(), user, onquickopen, onlogout }: { theme: Theme; user: string; onquickopen: () => void; onlogout: () => void } = $props();
+  let { theme = $bindable(), user, open = false, onquickopen, onlogout }: { theme: Theme; user: string; open?: boolean; onquickopen: () => void; onlogout: () => void } = $props();
 
   function showStart() {
     ws.panelOpen = true;
@@ -39,8 +39,12 @@
         {#each themes as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
       </select>
     </label>
-    <span class="user" title="Signed in as {user}">{user}</span>
-    <button class="icon-btn" title="Sign out" aria-label="Sign out" onclick={onlogout}><Icon name="logout" /></button>
+    {#if open}
+      <span class="user" title="Login is off (CODESHELL_PASSWORD=-)">{user}</span>
+    {:else}
+      <span class="user" title="Signed in as {user}">{user}</span>
+      <button class="icon-btn" title="Sign out" aria-label="Sign out" onclick={onlogout}><Icon name="logout" /></button>
+    {/if}
   </div>
 </nav>
 

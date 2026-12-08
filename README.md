@@ -30,7 +30,7 @@ docker run -d --name myapp \
 Images are published for `linux/amd64` and `linux/arm64`: `:latest` (main), `:<branch>`, `:<branch>-<short sha>` and `:vX.Y.Z` for
 release tags. To build it yourself, run `docker build -t codeshell .`
 
-Open http://localhost:8080 and sign in as `admin` with your password. See `docker-compose.example.yml` for a compose setup.
+Open http://localhost:8080 and sign in as `admin` with your password. A link can sign in for you: `http://localhost:8080/?login=admin:<password>` skips the login page (the parameter is removed from the address bar right away; the password still ends up in browser history and proxy logs, so use it only on links you control). See `docker-compose.example.yml` for a compose setup.
 
 ### Example `start.sh`
 
@@ -46,7 +46,7 @@ exec node index.js
 
 | Env | Default | |
 | --- | --- | --- |
-| `CODESHELL_PASSWORD` | random (logged on start) | Login password. |
+| `CODESHELL_PASSWORD` | random (logged on start) | Login password. `-` turns login off (only behind something that already controls access). |
 | `CODESHELL_USER` | `admin` | Login user. |
 | `CODESHELL_ADDR` | `:8080` | UI/API listen address. |
 | `CODESHELL_CODE_DIR` | `/code` | Workspace root. |
